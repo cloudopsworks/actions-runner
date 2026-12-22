@@ -1,5 +1,5 @@
 ##
-# (c) 2021-2025
+# (c) 2021-2026
 #     Cloud Ops Works LLC - https://cloudops.works/
 #     Find us on:
 #       GitHub: https://github.com/cloudopsworks
@@ -97,6 +97,8 @@ jobs:
       - name: Pipeline Configuration
         id: config
         uses: ./bp/ci/scan/config
+        with:
+          azure_native_deployments: ${{ vars.AZURE_NATIVE_DEPLOYMENTS == 'true' }}
 
   scan-semgrep:
     name: Scan Code with semgrep
