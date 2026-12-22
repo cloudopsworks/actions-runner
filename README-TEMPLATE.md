@@ -1,15 +1,27 @@
+<!--
+##
+# (c) 2021-2026
+#     Cloud Ops Works LLC - https://cloudops.works/
+#     Find us on:
+#       GitHub: https://github.com/cloudopsworks
+#       WebSite: https://cloudops.works
+#     Distributed Under Apache v2.0 License
+#
+-->
+
 # Docker App Template
 
 ## Agent command policy
 
-The `Makefile` remains for compatibility, but direct Make invocation is deprecated
-for README and Git-flow/version operations. Agents must use the Tronador CLI:
+Use Tronador CLI (`tronador-cli`, installed as `tronador`) directly for project initialization, README generation,
+branch management, and versioning. Do not invoke Makefile targets for these tasks.
 
 - Run `tronador readme build` to render README output. If committed target/dependency
   documentation also needs refresh, run `tronador docs targets` first.
 - Use `tronador versions` for branch and version workflows. Before starting a
   feature, verify that the active GitVersion configuration declares the intended
-  `# Agents: WayOfWork=...` policy; missing or contradictory metadata is a blocker.
+  `# Agents: WayOfWork=...` policy. Missing or contradictory metadata blocks a
+  release, except for the verified template source described under [Release Workflow](#release-workflow--use-cw-release).
   `tronador versions feature start "<slug>"` starts from `develop` for GitFlow and
   from the configured primary branch for GitHub Flow or trunk-based development.
   Use the matching `publish` and `finish` subcommands, and use
@@ -37,7 +49,7 @@ Use this template when you want a repository that already includes:
 - CloudOps Works CI/CD configuration under `.cloudopsworks/`
 - GitHub Actions workflows for PR validation, main builds, deploys, and cleanup
 - deployment templates spanning AWS, Azure, and GCP targets
-- API Gateway sample definitions under `apifiles/`
+- Azure API Management sample definitions under `apifiles/azure/`
 - Dual GitVersion presets (GitFlow and GitHub Flow)
 - optional security scanning via Snyk, Semgrep, Trivy, and SonarQube
 
@@ -48,7 +60,6 @@ Use this template when you want a repository that already includes:
 ### Application scaffold
 - `package.json` — package metadata, name, and semver version (managed by `tronador project init --allow-network`)
 - `apifiles/` — API definition placeholders and samples
-- `Makefile` — version helper and bootstrap targets powered by Tronador
 
 ### Delivery scaffold
 - `.cloudopsworks/cloudopsworks-ci.yaml` — repository governance and deployment routing
@@ -105,6 +116,13 @@ Set these in `.cloudopsworks/vars/inputs-global.yaml` before the first pipeline 
 - `cloud_type` — deployment mechanism matching the target
 - Optional: `docker_image`, `docker_inline`, `docker_args`, `custom_run_command`
 - Optional: `snyk`, `semgrep`, `trivy`, `sonarqube` — security tooling
+
+**Artifact packaging:** The Docker workflow builds a container image and does not use
+`zipGlobs` or `excludeGlobs`; remove them from `.cloudopsworks/cloudopsworks-ci.yaml`.
+If you add a language-specific artifact packaging step, put any extra include patterns
+(`zipGlobs`) or exclude patterns (`excludeGlobs`) in `.cloudopsworks/vars/inputs-global.yaml`.
+Both lists are optional: they are merged with, not substituted for, the selected language's
+defaults in `cloudopsworks/blueprints/artifacts/config/<lang>.yaml`.
 
 ---
 
@@ -174,7 +192,11 @@ Enable in `inputs-global.yaml`:
 apis:
   enabled: true
 ```
-API definitions are read from `apifiles/`. Configure per-environment files under `.cloudopsworks/vars/apigw/`.
+Azure API Management reads specs from the shared `api_files_dir` (default
+`apifiles`). The [test YAML](apifiles/azure/test.yaml) and
+[status JSON](apifiles/azure/status.json) are configured through the API
+inventory and environment overlays in `.cloudopsworks/vars/apigw/`.
+AWS and GCP remain application-only in this template.
 
 ### Helm values overrides
 For Kubernetes targets, per-environment Helm overrides live under `.cloudopsworks/vars/helm/`.
@@ -216,6 +238,134 @@ Key workflows in this template:
 
 ---
 
+### Native Azure and DigitalOcean deployments
+
+**Existing applications:** Azure's new federated deployments are opt-in. Set
+the GitHub Actions configuration variable `AZURE_NATIVE_DEPLOYMENTS=true` at
+repository or organization scope, not just on a GitHub Environment, so the
+initial unprivileged job can select the Azure path. Select `cloud: azure` and
+a supported target in `inputs-global.yaml`. Without the variable, legacy Azure
+GHCR and client-secret registry publication keep their original credentials;
+Azure application, API and preview deployment do not run. DigitalOcean uses
+its native path when `cloud: digitalocean` is selected and does not use OIDC.
+Close outstanding previews with their original provider, opt-in setting, state backend,
+namespace and credentials before changing any of them. A template rollback does not remove a preview.
+
+For an **Azure-only** repository that opts into native Azure, change
+`id-token: none` to `write` on the shared deployment permissions in
+`.github/workflows/main-build.yml`. For Azure preview image publication,
+make the same change on the `deploy-container` job in
+`.github/workflows/pr-build.yml`. Permissions apply to the entire job,
+not to a provider step. Leave OIDC off for AWS, GCP and DigitalOcean, and
+never grant it to the untrusted PR build job. Recheck these permissions
+after every template upgrade: Tronador replaces the workflow files.
+
+Custom callers of this template's reusable deployment or registry workflow must
+pass `native_azure: true` and grant their Azure-only calling job
+`permissions: {id-token: write}` **in addition to their other required
+permissions**. Do not add this permission to shared AWS/GCP jobs or to the
+PR's untrusted `code-build` job.
+
+Set one `cloud` and `cloud_type` in `.cloudopsworks/vars/inputs-global.yaml`, then copy the matching catalog from the [upgrade mapping below](#step-2--identify-the-deployment-type-for-each-environment-file)
+to `.cloudopsworks/vars/inputs-<environment>.yaml` and replace its placeholders.
+Only the Kubernetes deployment catalog is shared across clouds. The existing deployment and
+preview jobs call the provider-specific Blueprint actions alongside AWS and GCP. Terragrunt
+uses Terraform/OpenTofu to manage only application resources; provision
+the selected target and its registry/state dependencies first.
+
+Set the GitHub Actions secret `DEPLOY_GCP_CREDENTIALS` for GCP deployments,
+environment destruction, and state unlock. The workflows pass it to Blueprint as
+`gcp_credentials`; Blueprint exposes it to the deployment engine as
+`GOOGLE_CREDENTIALS`. Use `DEPLOY_GCP_CREDENTIALS` as the GitHub secret name, not
+one of those downstream names. `BUILD_GCP_CREDENTIALS` serves builds, and
+`PREVIEW_GCP_CREDENTIALS` serves previews and preview teardown.
+See the [Blueprint credential table](https://github.com/cloudopsworks/blueprints/blob/v5.10/README.md#usage).
+
+The Azure and DigitalOcean target files already identify the cloud: put the
+target settings at the root under their workload key, without an outer
+`azure` or `digitalocean` key. Use existing resource names where possible;
+the examples show optional ID alternatives. In the shared Kubernetes and
+preview inputs, put settings directly under `azure`, `digitalocean` or `gcp`.
+These examples require Blueprint v5.10.117 or later. Template workflows follow the
+`v5.10` tag for both the checkout action and the Blueprint code, so new patches
+on that line take effect without another template upgrade.
+
+For Kubernetes secrets, use [Azure Key Vault](https://external-secrets.io/latest/provider/azure-key-vault/)
+on AKS or [Google Secret Manager](https://external-secrets.io/latest/provider/google-secrets-manager/)
+on GKE with the External Secrets Operator. Use an existing store backed by
+a workload identity, or configure a namespaced store with an existing
+federated service account where supported. Explicit mappings in
+`inputs-KUBERNETES-ENV.yaml` keep payloads out of Terraform plans and state.
+Previews can reuse a platform-owned `ClusterSecretStore` scoped to trusted
+preview namespaces and preview-only secrets.
+
+- **Images:** AKS, DOKS, Azure Container Apps, Azure Web App in `image` mode, and
+  DigitalOcean App Platform use the published image digest, never `latest`. DOKS needs
+  DOCR image pull access in the target namespace (including ephemeral preview namespaces).
+  App Platform uses the connected account's DOCR and runs a service or worker, not a Function.
+- **Docker builds:** This template publishes an OCI image and does not provide
+  ZIP/package Functions or a prebuilt static directory. Azure Web App uses
+  `webapp.artifact_mode: image`.
+- **Azure API Management:** Enable `apis.enabled: true` in `inputs-global.yaml`
+  to publish APIs alongside a native Azure workload; APIM is not an application
+  target. List each API's `name` and `version` in
+  [`apis-global.yaml`](.cloudopsworks/vars/apigw/apis-global.yaml) and add a
+  matching `azure_apim` entry in the [dev](.cloudopsworks/vars/apigw/apis-dev.yaml),
+  [uat](.cloudopsworks/vars/apigw/apis-uat.yaml), or
+  [prod](.cloudopsworks/vars/apigw/apis-prod.yaml) overlay. For a **new** Azure
+  catalog, remove the first `# ` from lines between `BEGIN AZURE CATALOG` and
+  `END AZURE CATALOG` in the chosen overlay; the nested optional examples
+  remain commented. The template does not enable the catalog during an
+  upgrade. If your existing repository has no API catalog directory, copy
+  `apis-global.yaml` and the desired `apis-<environment>.yaml` files from this
+  template into `.cloudopsworks/vars/apigw/` before opting in. Do not replace
+  an active singleton overlay. New checkouts include the specs; in an existing repository, copy
+  [`azure/test.yaml`](apifiles/azure/test.yaml) and, optionally,
+  [`azure/status.json`](apifiles/azure/status.json) into the `azure/`
+  subdirectory of your shared `api_files_dir` (default `apifiles`) before enabling
+  the examples. Tronador does not copy application-owned specs during upgrades.
+  Give each entry a spec stem such as `azure/test` (no extension).
+  Enable the commented `status/v1` in both inventory and overlay to publish a
+  second API. Set `azure.resource_group` and `azure.api_management_name` to an
+  existing APIM service. The optional `service_url`, `subscription_required`,
+  `required_product_ids`, and `policy_xml` under `azure` are inherited by each
+  API unless overridden on its entry. Explicit `false` and `[]` override inherited
+  subscriptions and product checks. Use this policy only at API scope. The
+  platform Terragrunt project owns the APIM service, service-wide policies,
+  products, and associations; products listed here are read-only prerequisites.
+  For a test deployment, give the samples an HTTPS backend that serves
+  `/test` and `/status`, or use an API-level
+  [mock-response policy](https://learn.microsoft.com/azure/api-management/mock-response-policy).
+  The sample gateway paths are `/test-apis/api/2.0/test` and `/status/v1/status`.
+  Existing singleton `azure.apim.openapi_path` configurations retain their
+  state and must not be switched to a catalog without a reviewed state handoff.
+- **Previews:** Set `preview.enabled: true` and `preview.kubernetes: true` and
+  configure `preview/inputs.yaml` and `preview/values.yaml` for the existing AKS
+  or DOKS cluster. Previews use a PR-specific namespace and state. Do not enable
+  native blue/green on these targets.
+- **Unsupported on DigitalOcean:** Functions, API Gateway policies (including
+  `apis.enabled: true`), and device testing. Do not select these routes.
+
+**Environment credentials and state:** Use the protected GitHub deployment environment,
+not committed inputs. In Azure, configure OIDC federation with `AZURE_CLIENT_ID`,
+`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, optional `AZURE_RESOURCE_GROUP`, and
+`AZURE_REGISTRY_CLIENT_ID` for image publication. In DigitalOcean, use scoped
+`DIGITALOCEAN_TOKEN` and (for DOCR publishing) `DIGITALOCEAN_REGISTRY_TOKEN`.
+Set separately scoped `DO_STATE_ACCESS_KEY_ID`/`DO_STATE_SECRET_ACCESS_KEY` and,
+only for Spaces uploads, `SPACES_ACCESS_KEY_ID`/`SPACES_SECRET_ACCESS_KEY`.
+
+Set `DEPLOYMENT_STATE_CONF` in the same environment, without secrets:
+
+```json
+{"type":"azurerm","resource_group_name":"state-rg","storage_account_name":"examplestate","container_name":"tfstate"}
+```
+
+Or for DigitalOcean:
+
+```json
+{"type":"spaces","region":"nyc3","bucket":"example-dedicated-state"}
+```
+
 ## Upgrading from the Template
 
 Repositories derived from this template stay in sync with upstream releases using the
@@ -241,7 +391,7 @@ these commands — never fetch or apply template changes manually.
 4. Commit the result with: `chore: upgrade from <template-name> <old-version> → <new-version> +semver: patch`
 5. Use `/cw-release` to create and merge the hotfix PR (see [Release Workflow — use `cw-release`](#release-workflow--use-cw-release)).
 
-> **Note:** `Makefile`, `.github/`, `.cloudopsworks/labeler.yml`, `.cloudopsworks/Makefile`,
+> **Note:** `Makefile`, `.github/`, `.cloudopsworks/labeler.yml`,
 > and `.cloudopsworks/LICENSE` are owned by the template and will be overwritten on every upgrade.
 > Do not edit these files manually in derived repositories.
 
@@ -303,6 +453,10 @@ If no `# Agents:` line is present, read the active `cloud` and `cloud_type` valu
 | `gcp`                    | `cloudrun`                     | `inputs-CLOUDRUN.yaml`         |
 | `aws` / `gcp` / `azure`  | `kubernetes` (Docker variant)  | `inputs-DOCKER-ENV.yaml`       |
 | `aws` / `gcp` / `azure`  | `none` or library mode         | `inputs-LIB-ENV.yaml`          |
+| `digitalocean` | `doks` or `kubernetes` | `inputs-KUBERNETES-ENV.yaml` |
+| `azure` | `webapp` | `inputs-AZURE-WEBAPP-ENV.yaml` |
+| `azure` | `containerapp` | `inputs-AZURE-CONTAINERAPP-ENV.yaml` |
+| `digitalocean` | `appplatform` | `inputs-DIGITALOCEAN-APPPLATFORM-ENV.yaml` |
 
 `inputs-global.yaml` always maps to the upstream `inputs-global.yaml` regardless of cloud type.
 
@@ -393,6 +547,20 @@ When a merge cannot be resolved automatically (for example, the upstream templat
 
 All releases **must** be performed using the `cw-release` skill from the CloudOps Works skill set. Do **not** create release branches, hotfix branches, version tags, or release PRs manually — the skill owns the full GitFlow-aware release lifecycle for this repository.
 
+**Template source only:** When GitHub confirms the repository is the canonical
+`cloudopsworks/docker-app-template` template and `.cloudopsworks/gitversion.yaml`
+is absent from the checkout, index and primary branch, release the template from
+a feature branch based on `master`, using GitVersion defaults. Do not install a
+preset just to release the template. For a patch, the branch calculation and
+Tronador marker/tag previews must agree on the next patch after the last stable
+release. After the PR merges, operator publication is permitted only if repository
+Actions are disabled, no effective rules require checks, and no CI publisher owns
+the release. If any condition changes, recheck release ownership before tagging.
+
+This exception does not apply to generated applications or forks: select the
+appropriate GitVersion preset there. It does not change their CI or their
+`_VERSION` upgrade marker.
+
 ### When to invoke `cw-release`
 
 Use it whenever you are asked to:
@@ -411,7 +579,7 @@ In Claude Code (CLI, IDE extension, or web):
 
 ### What the skill does
 
-1. Detects the GitVersion flow in use (`gitversion_gitflow.yaml` or `gitversion_githubflow.yaml`).
+1. Verifies the active GitVersion flow, or the canonical template-source exception above.
 2. Reads the repo-local release policy from `.cloudopsworks/cloudopsworks-ci.yaml`.
 3. Drives the shared `tronador` CLI / `gh` release path end-to-end.
 4. Creates the correct branch, PR, tag, and GitHub Release in the right sequence.

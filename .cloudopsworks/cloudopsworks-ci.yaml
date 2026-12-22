@@ -1,36 +1,11 @@
 ##
-# (c) 2021-2025
+# (c) 2021-2026
 #     Cloud Ops Works LLC - https://cloudops.works/
 #     Find us on:
 #       GitHub: https://github.com/cloudopsworks
 #       WebSite: https://cloudops.works
 #     Distributed Under Apache v2.0 License
 #
-zipGlobs:
-  - node_modules/**
-  - ./**
-  - .env
-excludeGlobs:
-  - Dockerfile
-  - .helmignore
-  - .dockerignore
-  - .git*
-  - .git/
-  - OWNER*
-  - README.md
-  - jenkins*
-  - target/*
-  - charts/*
-  - cloudopsworks-ci*
-  - skafold*
-  - gulpfile*
-  - tronador/*
-  - .tronador
-  - Makefile
-  - apifiles/*
-  - .nyc_output/*
-  - coverage/*
-  - bom.xml
 
 # Repo & CD Configurations
 # Some of them previously managed in OWNERS file
@@ -52,17 +27,19 @@ config:
     supportBranches: false
   # Protected sources rules (future implementation)
   protectedSources:
-    - "*.tf"
-    - "*.tfvars"
-    - OWNERS
-    - Makefile
-    - README-TEMPLATE.md
-    - .github/**/*
+    - .cloudopsworks/.docker
+    - .cloudopsworks/_VERSION
     - .cloudopsworks/cloudopsworks-ci.yaml
     - .cloudopsworks/gitversion*
-    - .cloudopsworks/.docker
     - .cloudopsworks/labeler.yml
-    - .cloudopsworks/_VERSION
+    - .github/**/*
+    - Makefile
+    - OWNERS
+    - README-TEMPLATE.md
+    - .cloudopsworks/gitversion*.yaml
+    - .github/workflows/*
+    - .github/workflows/**/*
+    - CODEOWNERS
 
   # Optional only needed if not automatic or protection is true & Further review is needed for merging on Master/Main
   requiredReviewers: 1
@@ -161,6 +138,33 @@ cd:
         env: demo2
         targetName: demo2
 
+zipGlobs:
+  - node_modules/**
+  - ./**
+  - .env
+
+excludeGlobs:
+  - Dockerfile
+  - .helmignore
+  - .dockerignore
+  - .git*
+  - .git/
+  - OWNER*
+  - README.md
+  - jenkins*
+  - target/*
+  - charts/*
+  - cloudopsworks-ci*
+  - skafold*
+  - gulpfile*
+  - tronador/*
+  - .tronador
+  - Makefile
+  - apifiles/*
+  - .nyc_output/*
+  - coverage/*
+  - bom.xml
+
 
 ############ DO NOT MODIFY BELOW ############
-#workflow-version-tag: v5.10.41 - hash: 20b37aa3d710d003469b00e15b682f7c9f647fa9
+#workflow-version-tag: v5.10.59 - hash: 0d0c86fda159b6aeed7f15ae16352e1eda195358

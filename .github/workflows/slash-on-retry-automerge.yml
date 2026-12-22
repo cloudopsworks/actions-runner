@@ -1,5 +1,5 @@
 ##
-# (c) 2021-2025
+# (c) 2021-2026
 #     Cloud Ops Works LLC - https://cloudops.works/
 #     Find us on:
 #       GitHub: https://github.com/cloudopsworks
@@ -26,10 +26,10 @@ jobs:
     name: Retry Automerge
     runs-on: ubuntu-latest
     steps:
-      - uses: cloudopsworks/automerge-action@v0.17.0
+      - uses: cloudopsworks/automerge-action@v0.18.0
         env:
           GITHUB_TOKEN: "${{ secrets.BOT_TOKEN }}"
-          MERGE_COMMIT_MESSAGE: "pull-request-title"
+          MERGE_COMMIT_MESSAGE: "conventional"
           MERGE_LABELS: "approved,!do-not-merge"
           UPDATE_LABELS: "approved"
           #LOG: "TRACE"
